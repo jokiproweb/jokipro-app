@@ -21,7 +21,6 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
@@ -74,8 +73,23 @@ jobs:
                   applicationId = "com.jokipro.app"
                   minSdk = 24
                   targetSdk = 34
-                  versionCode = 1
+                  versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
                   versionName = "1.0"
+              }
+              signingConfigs {
+                  create("rel") {
+                      storeFile = file("jokipro.keystore")
+                      storePassword = System.getenv("KS_PASS")
+                      keyAlias = System.getenv("KS_ALIAS")
+                      keyPassword = System.getenv("KS_PASS")
+                  }
+              }
+              buildTypes {
+                  release {
+                      if (!System.getenv("KS_PASS").isNullOrEmpty()) {
+                          signingConfig = signingConfigs.getByName("rel")
+                      }
+                  }
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -242,6 +256,97 @@ jobs:
                       setSupportZoom(false)
                       builtInZoomControls = false
                       displayZoomControls = false
+                      allowFileAccess = false
+                  }
+                  web.overScrollMode = View.OVER_SCROLL_NEVER
+                  web.setBackgroundColor(0xFF0B0817.toInt())
+
+                  web.webViewClient = object : WebViewClient() {
+                      override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
+                          val u = r.url
+                          val host = u.host ?: ""
+                          val isWeb = u.scheme == "http" || u.scheme == "https"
+                          if (isWeb && (host == siteHost || host.endsWith(".supabase.co"))) return false
+                          try { startActivity(Intent(Intent.ACTION_VIEW, u)) } catch (e: Exception) {}
+                          return true
+                      }
+                      override fun onPageStarted(v: WebView, url: String?, icon: Bitmap?) {
+                          failed = false
+                      }
+                      override fun onPageFinished(v: WebView, url: String?) {
+                          if (!failed) offline.visibility = View.GONE
+                          ready = true
+                      }
+                      override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) {
+                          if (r.isForMainFrame) {
+                              failed = true
+                              offline.visibility = View.VISIBLE
+                              ready = true
+                          }
+                      }
+                  }
+
+                  web.webChromeClient = object : WebChromeClient() {
+                      override fun onShowFileChooser(
+                          w: WebView?,
+                          cb: ValueCallback<Array<Uri>>?,
+                          p: WebChromeClient.FileChooserParams?
+                      ): Boolean {
+                          fileCb?.onReceiveValue(null)
+                          fileCb = cb
+                          return try {
+                              picker.launch(p!!.createIntent())
+                              true
+                          } catch (e: Exception) {
+                              fileCb = null
+                              cb?.onReceiveValue(null)
+                              false
+                          }
+                      }
+                  }
+
+                  findViewById<View>(R.id.retry).setOnClickListener {
+                      offline.visibility = View.GONE
+                      web.loadUrl(site)
+                  }
+
+                  onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+                      override fun handleOnBackPressed() {
+                          if (web.canGoBack()) web.goBack() else finish()
+                      }
+                  })
+
+                  if (savedInstanceState == null) web.loadUrl(site)
+              }
+          }
+          EOF
+
+      - name: Bangun APK
+        working-directory: android
+        env:
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          set -e
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ] && [ -n "$KS_ALIAS" ]; then
+            echo "Memakai kunci tanda tangan tetap"
+            echo "$KS_B64" | base64 -d > app/jokipro.keystore
+            gradle assembleRelease --no-daemon --stacktrace
+            cp app/build/outputs/apk/release/app-release.apk ../JokiPro.apk
+          else
+            echo "Kunci belum diisi, memakai kunci debug"
+            gradle assembleDebug --no-daemon --stacktrace
+            cp app/build/outputs/apk/debug/app-debug.apk ../JokiPro.apk
+          fi
+
+      - name: Terbitkan APK (bisa diunduh langsung)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.run_number }}
+          name: JokiPro APK ${{ github.run_number }}
+          files: JokiPro.apk
+                    displayZoomControls = false
                       allowFileAccess = false
                   }
                   web.overScrollMode = View.OVER_SCROLL_NEVER
