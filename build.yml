@@ -1,0 +1,323 @@
+name: Bangun APK JokiPro
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: write
+
+env:
+  # Alamat situs yang dibuka aplikasi. Ganti kalau alamat Netlify-mu berbeda.
+  SITE_URL: https://jokiproindonesia.netlify.app
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Susun proyek Android
+        run: |
+          set -e
+          mkdir -p android && cd android
+          R=app/src/main/res
+          J=app/src/main/java/com/jokipro/app
+          mkdir -p $J $R/layout $R/values $R/drawable-nodpi $R/mipmap-xxxhdpi $R/mipmap-anydpi-v26
+
+          # ikon diambil dari situsmu sendiri
+          curl -fsSL "$SITE_URL/icon-192.png" -o $R/mipmap-xxxhdpi/ic_launcher.png
+          curl -fsSL "$SITE_URL/icon-maskable-512.png" -o $R/drawable-nodpi/ic_fg.png
+          cp $R/drawable-nodpi/ic_fg.png $R/drawable-nodpi/splash_icon.png
+
+          cat > settings.gradle.kts <<'EOF'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "JokiPro"
+          include(":app")
+          EOF
+
+          cat > build.gradle.kts <<'EOF'
+          plugins {
+              id("com.android.application") version "8.5.2" apply false
+              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+          }
+          EOF
+
+          cat > gradle.properties <<'EOF'
+          android.useAndroidX=true
+          org.gradle.jvmargs=-Xmx2g
+          EOF
+
+          cat > app/build.gradle.kts <<'EOF'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+          android {
+              namespace = "com.jokipro.app"
+              compileSdk = 34
+              defaultConfig {
+                  applicationId = "com.jokipro.app"
+                  minSdk = 24
+                  targetSdk = 34
+                  versionCode = 1
+                  versionName = "1.0"
+              }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+          }
+          dependencies {
+              implementation("androidx.core:core-ktx:1.13.1")
+              implementation("androidx.appcompat:appcompat:1.7.0")
+              implementation("androidx.core:core-splashscreen:1.0.1")
+          }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET"/>
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+              <application
+                  android:label="JokiPro"
+                  android:icon="@mipmap/ic_launcher"
+                  android:allowBackup="false"
+                  android:theme="@style/Theme.JokiPro">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:theme="@style/Theme.JokiPro.Splash"
+                      android:screenOrientation="portrait"
+                      android:configChanges="orientation|screenSize|keyboardHidden|keyboard|smallestScreenSize|screenLayout"
+                      android:windowSoftInputMode="adjustResize">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > $R/values/themes.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="bg">#0b0817</color>
+              <string name="site_url">__SITE__</string>
+              <style name="Theme.JokiPro.Splash" parent="Theme.SplashScreen">
+                  <item name="windowSplashScreenBackground">@color/bg</item>
+                  <item name="windowSplashScreenAnimatedIcon">@drawable/splash_icon</item>
+                  <item name="postSplashScreenTheme">@style/Theme.JokiPro</item>
+              </style>
+              <style name="Theme.JokiPro" parent="Theme.AppCompat.NoActionBar">
+                  <item name="android:windowBackground">@color/bg</item>
+                  <item name="android:statusBarColor">@color/bg</item>
+                  <item name="android:navigationBarColor">@color/bg</item>
+              </style>
+          </resources>
+          EOF
+          sed -i "s|__SITE__|$SITE_URL|" $R/values/themes.xml
+
+          cat > $R/mipmap-anydpi-v26/ic_launcher.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/bg"/>
+              <foreground>
+                  <inset android:drawable="@drawable/ic_fg" android:inset="14%"/>
+              </foreground>
+          </adaptive-icon>
+          EOF
+
+          cat > $R/layout/activity_main.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:background="@color/bg">
+              <WebView
+                  android:id="@+id/web"
+                  android:layout_width="match_parent"
+                  android:layout_height="match_parent"/>
+              <LinearLayout
+                  android:id="@+id/offline"
+                  android:layout_width="match_parent"
+                  android:layout_height="match_parent"
+                  android:background="@color/bg"
+                  android:gravity="center"
+                  android:orientation="vertical"
+                  android:padding="32dp"
+                  android:visibility="gone">
+                  <TextView
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:text="Tidak ada koneksi"
+                      android:textColor="#f4f2ff"
+                      android:textSize="20sp"
+                      android:textStyle="bold"/>
+                  <TextView
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="8dp"
+                      android:text="Periksa internetmu, lalu coba lagi."
+                      android:textColor="#9a93bd"/>
+                  <Button
+                      android:id="@+id/retry"
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="20dp"
+                      android:text="Coba lagi"/>
+              </LinearLayout>
+          </FrameLayout>
+          EOF
+
+          cat > $J/MainActivity.kt <<'EOF'
+          package com.jokipro.app
+
+          import android.annotation.SuppressLint
+          import android.content.Intent
+          import android.graphics.Bitmap
+          import android.net.Uri
+          import android.os.Bundle
+          import android.os.Handler
+          import android.os.Looper
+          import android.view.View
+          import android.webkit.ValueCallback
+          import android.webkit.WebChromeClient
+          import android.webkit.WebResourceError
+          import android.webkit.WebResourceRequest
+          import android.webkit.WebView
+          import android.webkit.WebViewClient
+          import androidx.activity.OnBackPressedCallback
+          import androidx.activity.result.contract.ActivityResultContracts
+          import androidx.appcompat.app.AppCompatActivity
+          import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+
+          class MainActivity : AppCompatActivity() {
+              private lateinit var web: WebView
+              private lateinit var offline: View
+              private var ready = false
+              private var failed = false
+              private var fileCb: ValueCallback<Array<Uri>>? = null
+
+              private val picker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+                  val res = WebChromeClient.FileChooserParams.parseResult(r.resultCode, r.data)
+                  fileCb?.onReceiveValue(res)
+                  fileCb = null
+              }
+
+              @SuppressLint("SetJavaScriptEnabled")
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  val splash = installSplashScreen()
+                  super.onCreate(savedInstanceState)
+                  splash.setKeepOnScreenCondition { !ready }
+                  Handler(Looper.getMainLooper()).postDelayed({ ready = true }, 5000)
+
+                  setContentView(R.layout.activity_main)
+                  web = findViewById(R.id.web)
+                  offline = findViewById(R.id.offline)
+                  val site = getString(R.string.site_url)
+                  val siteHost = Uri.parse(site).host ?: ""
+
+                  web.settings.apply {
+                      javaScriptEnabled = true
+                      domStorageEnabled = true
+                      mediaPlaybackRequiresUserGesture = false
+                      setSupportZoom(false)
+                      builtInZoomControls = false
+                      displayZoomControls = false
+                      allowFileAccess = false
+                  }
+                  web.overScrollMode = View.OVER_SCROLL_NEVER
+                  web.setBackgroundColor(0xFF0B0817.toInt())
+
+                  web.webViewClient = object : WebViewClient() {
+                      override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean {
+                          val u = r.url
+                          val host = u.host ?: ""
+                          val isWeb = u.scheme == "http" || u.scheme == "https"
+                          if (isWeb && (host == siteHost || host.endsWith(".supabase.co"))) return false
+                          try { startActivity(Intent(Intent.ACTION_VIEW, u)) } catch (e: Exception) {}
+                          return true
+                      }
+                      override fun onPageStarted(v: WebView, url: String?, icon: Bitmap?) {
+                          failed = false
+                      }
+                      override fun onPageFinished(v: WebView, url: String?) {
+                          if (!failed) offline.visibility = View.GONE
+                          ready = true
+                      }
+                      override fun onReceivedError(v: WebView, r: WebResourceRequest, e: WebResourceError) {
+                          if (r.isForMainFrame) {
+                              failed = true
+                              offline.visibility = View.VISIBLE
+                              ready = true
+                          }
+                      }
+                  }
+
+                  web.webChromeClient = object : WebChromeClient() {
+                      override fun onShowFileChooser(
+                          w: WebView?,
+                          cb: ValueCallback<Array<Uri>>?,
+                          p: WebChromeClient.FileChooserParams?
+                      ): Boolean {
+                          fileCb?.onReceiveValue(null)
+                          fileCb = cb
+                          return try {
+                              picker.launch(p!!.createIntent())
+                              true
+                          } catch (e: Exception) {
+                              fileCb = null
+                              cb?.onReceiveValue(null)
+                              false
+                          }
+                      }
+                  }
+
+                  findViewById<View>(R.id.retry).setOnClickListener {
+                      offline.visibility = View.GONE
+                      web.loadUrl(site)
+                  }
+
+                  onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+                      override fun handleOnBackPressed() {
+                          if (web.canGoBack()) web.goBack() else finish()
+                      }
+                  })
+
+                  if (savedInstanceState == null) web.loadUrl(site)
+              }
+          }
+          EOF
+
+      - name: Bangun APK
+        working-directory: android
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Siapkan file APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk JokiPro.apk
+
+      - name: Terbitkan APK (bisa diunduh langsung)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.run_number }}
+          name: JokiPro APK ${{ github.run_number }}
+          files: JokiPro.apk
